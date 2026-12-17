@@ -1,0 +1,8 @@
+fastapi==0.168.1
+uvicorn==0.57.0
+python-multipart
+requests
+qrcode[pil]
+anthropic==2.21.0
+pytest
+httpx

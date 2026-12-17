@@ -1,0 +1,24 @@
+# Compilación
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+
+# Firma de la app: NO subir (guárdala aparte)
+keystore/
+
+# Configuración solo para pruebas en el emulador de desarrollo
+app/src/debug/
+
+# Fotos de listas y tickets de prueba (datos personales: no se suben)
+pruebas/fotos/
+# Claves de la IA y de la sincronización
+claves/
+google-services.json
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
