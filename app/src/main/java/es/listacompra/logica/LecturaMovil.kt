@@ -28,6 +28,15 @@ data class TicketLeido(
 val CADENAS = listOf("Eroski", "Mercadona", "Lidl", "BM", "Aldi", "Carrefour", "Dia", "Alcampo", "Caprabo",
     "Simply", "Hipercor", "El Corte Inglés", "Gadis", "Froiz", "Consum", "Ahorramas")
 
+/** La cadena conocida cuyo nombre aparece en el texto («EROSKI CITY» → «Eroski»), o null. */
+fun cadenaDe(nombre: String): String? = CADENAS.firstOrNull { normalizar(nombre).contains(normalizar(it)) }
+
+/**
+ * La cadena de un ticket leído: la conocida que corresponda a la que da la IA (o, si no da ninguna, al nombre de la
+ * tienda); si no es ninguna conocida, la de la IA tal cual. Así los alias aprendidos son de la misma cadena.
+ */
+fun cadenaDelTicket(cadena: String?, tienda: String): String? = cadenaDe(cadena ?: tienda) ?: cadena
+
 private val PRECIO_AL_FINAL = Regex("^(.*?)\\s+(-?\\d{1,4}[.,]\\d{2})\\s*(?:€|eur|e)?\\s*[a-z]?$", RegexOption.IGNORE_CASE)
 private val PESO = Regex("(\\d+[.,]\\d{1,3})\\s*kg\\s*x\\s*(\\d+[.,]\\d{2})", RegexOption.IGNORE_CASE)
 private val UNIDADES_POR_PRECIO = Regex("^(\\d+)\\s*x\\s*(\\d+[.,]\\d{2})", RegexOption.IGNORE_CASE)

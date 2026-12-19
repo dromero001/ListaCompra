@@ -75,8 +75,9 @@ flowchart LR
   by a stable name even if the home IP changes, and nothing is open to the internet.
 - **Pairing by QR.** The server generates a one-time invitation QR (7-day validity); scanning it gives the phone its
   own token. It can also be read from a gallery image when there is no second screen.
-- **AI keys never leave the PC.** Phones only send the photo; the server holds the Gemini/Claude keys, tries Gemini
-  first (free quota) and falls back to Claude with its own daily budget.
+- **AI keys stay where they belong.** With the home server, keys stay on the PC: phones only send the photo, and the
+  server tries Gemini first (free quota) and falls back to Claude with its own daily budget. Without it, your own key
+  stays encrypted on the phone (Android Keystore) and is never synced or backed up.
 - **Structured output.** Both models answer with a fixed JSON schema (Gemini `responseSchema`, Claude
   `json_schema`), converted from a single JSON Schema definition.
 

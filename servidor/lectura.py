@@ -5,7 +5,8 @@
 Claude». Primero GEMINI (gratis; varios modelos por si uno se queda sin cuota) y, si falla y hay clave de Claude, CLAUDE
 (con tope de gasto diario propio, TOPE_DIARIO_USD).
 
-Claves (solo en el servidor; los móviles no las tienen), con las rutas en el config.json local de los datos, sección
+Claves del servidor (los móviles emparejados no las necesitan; quien no tenga servidor puede poner la suya, cifrada, en
+el móvil), con las rutas en el config.json local de los datos, sección
 "ia" (ver servidor/README.md):
   - "gemini_clave": fichero {"clave": "..."}; o "gemini_config_compartida": el config.json de otro programa con
     ia.proveedores[{"tipo": "gemini", "clave": ...}] (entonces comparte su cuota gratuita).
@@ -40,6 +41,9 @@ MODELO = "claude-sonnet-5-5"
 PRECIO_POR_MILLON = (2.00, 10.00)  # entrada, salida (USD)
 TOPE_DIARIO_USD = 1.0
 PLAZO_SEG = 90
+# Plazo para toda una lectura (todos los modelos de Gemini y Claude): el móvil espera 120 s y, si no llega respuesta,
+# lee la misma foto con la clave del usuario; seguir probando modelos después solo gastaría cuota para nada.
+PLAZO_TOTAL_SEG = 100
 LADO_MAXIMO = 2000  # px: los tickets son largos; más no mejora la lectura
 
 UNIDADES = ["ud", "kg", "g", "l", "ml", "paquete", "docena", "brick", "bote", "lata", "botella", "bolsa", "caja"]
@@ -110,6 +114,21 @@ No incluyas como líneas el total, el IVA, la forma de pago, las bolsas de cambi
 
 class SinIA(Exception):
     """No se pudo leer con la IA (tope del día, error, rechazo o respuesta rara)."""
+
+
+class Plazo:
+    """Hasta cuándo se puede seguir intentando una lectura (reloj monótono, inyectable en las pruebas)."""
+
+    def __init__(self, segundos, reloj=time.monotonic):
+        self.reloj = reloj
+        self.fin = reloj() + segundos
+
+    def queda(self):
+        return self.fin - self.reloj()
+
+    def espera(self, maximo=PLAZO_SEG):
+        """Lo que puede esperar una petición: su máximo, sin pasarse del plazo (al menos 1 s)."""
+        return max(1, min(maximo, self.queda()))
 
 
 class Gasto:
@@ -203,7 +222,7 @@ class LectorGemini:
         self.descanso = {}  # modelo → hasta cuándo no se le pregunta (sin cuota)
         self.dormir = dormir
 
-    def _preguntar(self, foto, pregunta, esquema):
+    def _preguntar(self, foto, pregunta, esquema, plazo=None):
         if not self.clave:
             raise SinIA("sin clave de Gemini")
         tipo, datos = reducir(foto)
@@ -216,8 +235,12 @@ class LectorGemini:
             if self.descanso.get(modelo, 0) > time.time():
                 errores.append("%s sin cuota" % modelo)
                 continue
+            if plazo is not None and plazo.queda() <= 0:
+                errores.append("sin tiempo para más modelos")
+                break
             try:
-                r = self.sesion.post(URL_GEMINI % modelo, json=cuerpo, timeout=PLAZO_SEG,
+                r = self.sesion.post(URL_GEMINI % modelo, json=cuerpo,
+                                     timeout=PLAZO_SEG if plazo is None else plazo.espera(),
                                      headers={"x-goog-api-key": self.clave, "Content-Type": "application/json"})
             except requests.RequestException as error:
                 errores.append("%s: %s" % (modelo, type(error).__name__))
@@ -251,10 +274,10 @@ class Lector:
             with open(RUTA_CLAVES, encoding="utf-8") as f:
                 claves = json.load(f)
             cabeceras = {"anthropic-workspace-id": claves["workspace_id"]} if claves.get("workspace_id") else None
-            self._cliente = anthropic.Anthropic(api_key=claves["api_key"], max_retries=1, default_headers=cabeceras)
+            self._cliente = anthropic.Anthropic(api_key=claves["api_key"], max_retries=0, default_headers=cabeceras)
         return self._cliente
 
-    def _preguntar(self, foto, pregunta, esquema):
+    def _preguntar(self, foto, pregunta, esquema, plazo=None):
         if not self.gasto.queda():
             raise SinIA("tope diario de %.2f $ alcanzado" % self.gasto.tope)
         tipo, datos = reducir(foto)
@@ -262,7 +285,7 @@ class Lector:
                                                   "data": base64.standard_b64encode(datos).decode("ascii")}},
                      {"type": "text", "text": pregunta}]
         try:
-            respuesta = self.cliente.with_options(timeout=PLAZO_SEG).messages.create(
+            respuesta = self.cliente.with_options(timeout=PLAZO_SEG if plazo is None else plazo.espera()).messages.create(
                 model=self.modelo, max_tokens=8192,
                 output_config={"effort": "low", "format": {"type": "json_schema", "schema": esquema}},
                 messages=[{"role": "user", "content": contenido}])
@@ -286,15 +309,20 @@ def _con_conocidos(nombres):
 class Lectores:
     """Primero Gemini; si falla, Claude (si hay clave). Cada resultado dice con quién se leyó («leido_con»)."""
 
-    def __init__(self, lectores, log=None):
+    def __init__(self, lectores, log=None, reloj=time.monotonic):
         self.lectores = [l for l in lectores if l is not None]
         self.log = log
+        self.reloj = reloj
 
     def _primero_que_conteste(self, foto, pregunta, esquema):
         errores = []
+        plazo = Plazo(PLAZO_TOTAL_SEG, self.reloj)
         for lector in self.lectores:
+            if plazo.queda() <= 0:
+                errores.append("%s: sin tiempo (plazo de %d s)" % (lector.nombre, PLAZO_TOTAL_SEG))
+                break
             try:
-                datos = lector._preguntar(foto, pregunta, esquema)
+                datos = lector._preguntar(foto, pregunta, esquema, plazo)
                 datos["leido_con"] = lector.nombre
                 return datos
             except SinIA as error:

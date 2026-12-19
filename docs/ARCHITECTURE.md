@@ -22,7 +22,7 @@ flowchart TB
 Two deployable parts:
 
 - **Android app** (`app/`): the whole product lives here; it works alone and offline.
-- **Home server** (`servidor/`): shared storage for the family, sync hub and the only place holding AI keys.
+- **Home server** (`servidor/`): shared storage for the family, sync hub and holder of the family's AI keys.
 
 ## 2. Android app
 
@@ -86,8 +86,10 @@ sequenceDiagram
 **Receipt**
 
 1. Scanner photo → stitched and resized → on-device OCR text (always computed).
-2. `POST /api/leer-ticket` with the photo and the OCR text as a hint. If the server is unreachable, the OCR text goes
-   through the heuristic parser instead (`leerTicketEnElMovil`) and the draft is flagged.
+2. `POST /api/leer-ticket` with the photo and the OCR text as a hint. If the phone is not paired or the server fails,
+   and the user has stored an AI key, the phone sends the same prompt and schema directly to Gemini (then Claude)
+   (`LectorIA`, chosen by `leerConRespaldo`). If that is not available either, the OCR text goes through the heuristic
+   parser instead (`leerTicketEnElMovil`) and the draft is flagged.
 3. Learned aliases for that chain fill each line's generic product; the review screen shows the sum check.
 4. On save: shop resolved or created, ticket + lines stored, aliases created/updated, list items matched and ticked.
 
@@ -116,14 +118,18 @@ sequenceDiagram
 - Network: only reachable inside the tailnet (WireGuard). HTTP inside the tunnel; the Android network security config
   allows cleartext only for `*.ts.net`.
 - Devices: each phone holds a random 32-byte token obtained with a one-time, expiring invitation code.
-- Secrets: AI keys and Telegram settings live in files on the home PC, outside the repository.
+- Secrets: the server's AI keys and Telegram settings live in files on the home PC, outside the repository.
+- Phone keys (optional, for direct AI): stored encrypted with AES-GCM under an Android Keystore key that cannot be
+  exported (`Cofre`); never synced and excluded from cloud backup and device transfer (`res/xml/copias*.xml`). A key
+  that can no longer be decrypted is dropped and the user is asked to paste it again.
 
 ## 4. Testing
 
 | Suite | What it covers |
 |---|---|
 | `app/src/test/.../LogicaTest.kt` | Normalisation and plurals, handwritten quantities, expressions vs. known products vs. AI names, aliases per chain, receipt ↔ list matching, offline receipt parser (weights, discounts, totals, dates), statistics per period. |
-| `servidor/pruebas/test_servidor.py` | Health without token, one-time and expiring invitations, 401 without/with a bad token, two-phone sync with last-write-wins and tombstones, unknown types ignored, known products passed to the reader, sum check, spend cap, Gemini schema conversion, Gemini → Claude fallback, backups. |
+| `app/src/test/.../RespaldoTest.kt`, `ia/`, `red/` | Reading fallback (server → own key → reasons), cancellation; key vault (undecryptable keys dropped); API error messages and model retry; Gemini schema conversion; parsing of the reading JSON; demo data consistency. |
+| `servidor/pruebas/test_servidor.py` | Health without token, one-time and expiring invitations, 401 without/with a bad token, two-phone sync with last-write-wins and tombstones, unknown types ignored, known products passed to the reader, sum check, spend cap, Gemini schema conversion, Gemini → Claude fallback, overall reading deadline, backups. |
 
 ## 5. Decisions and trade-offs
 
@@ -133,5 +139,6 @@ sequenceDiagram
 | Tailscale instead of opening a port | Home connection may be behind CGNAT and changes IP; no exposure to the internet. | Each phone needs the Tailscale app. |
 | Generic record store on the server | Adding a field or entity on the app needs no server migration. | Queries and statistics are done on the phones. |
 | Last-write-wins | Simple and predictable for a few family members. | Concurrent edits of the same item keep only the newest. |
-| AI on the server, not on the phone | Keys never leave the PC; models can be swapped without a new APK. | Reading needs the connection; mitigated by the on-device OCR fallback. |
+| AI on the server for paired phones | The family's keys stay on the PC; models can be swapped without a new APK. | Reading needs the connection; mitigated by the user's own key on the phone (optional) and the on-device OCR fallback. |
+| Optional direct AI from the phone (0.3) | Single users without a home server can read photos with their own key. | Prompts and schemas duplicated in `LectorIA.kt`; model changes need a new APK. |
 | Gemini first, Claude as fallback | Free quota for a few photos a week; quality fallback when the quota is exhausted. | Two prompts/schemas kept in sync (a single JSON Schema solves it). |

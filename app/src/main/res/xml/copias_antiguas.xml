@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copias de seguridad hasta Android 11: lo mismo que copias.xml. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="cofre.xml" />
+</full-backup-content>

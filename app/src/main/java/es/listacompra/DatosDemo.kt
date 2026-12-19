@@ -15,6 +15,14 @@ import java.time.LocalDate
  * de nadie. Solo se cargan en la variante demo y con la base vacía.
  */
 object DatosDemo {
+    /** Un artículo de la lista de la semana: lo escrito, el producto, y la cantidad y unidad apuntadas. */
+    data class ArticuloDemo(val texto: String, val producto: String, val cantidad: Double? = null, val unidad: String? = null)
+
+    val LISTA = listOf(ArticuloDemo("leche de la mía", "Leche", 6.0), ArticuloDemo("pan", "Pan"),
+        ArticuloDemo("2 kg manzanas", "Manzana", 2.0, "kg"), ArticuloDemo("tomates", "Tomate"), ArticuloDemo("café", "Café"),
+        ArticuloDemo("yogures", "Yogur natural", 8.0), ArticuloDemo("papel higiénico", "Papel higiénico"),
+        ArticuloDemo("huevos", "Huevos"))
+
     suspend fun sembrar(a: Almacen) {
         if (a.productosYa().isNotEmpty()) return
         val hoy = LocalDate.now()
@@ -55,12 +63,11 @@ object DatosDemo {
         // la lista de esta semana, con parte ya en el carro
         val lista = Lista(nombre = "Compra de la semana")
         a.guardar(lista)
-        listOf(Triple("leche de la mía", "Leche", 6.0), Triple("pan", "Pan", null), Triple("2 kg naranjas", "Manzana", null),
-            Triple("tomates", "Tomate", null), Triple("café", "Café", null), Triple("yogures", "Yogur natural", 8.0),
-            Triple("papel higiénico", "Papel higiénico", null), Triple("huevos", "Huevos", null)).forEachIndexed { i, (texto, prod, cant) ->
+        LISTA.forEachIndexed { i, (texto, prod, cant, unidad) ->
             val comprado = i in setOf(1, 3, 6)
             a.guardar(Articulo(listaId = lista.id, texto = texto, productoId = p.getValue(prod).id,
-                detalle = if (prod == "Leche") "sin lactosa" else null, cantidad = cant, cogido = if (texto == "leche de la mía") 2.0 else if (comprado) 1.0 else 0.0,
+                detalle = if (prod == "Leche") "sin lactosa" else null, cantidad = cant, unidad = unidad,
+                cogido = if (texto == "leche de la mía") 2.0 else if (comprado) 1.0 else 0.0,
                 comprado = comprado, tiendaId = if (comprado) tiendas[0].id else null, orden = i))
         }
     }

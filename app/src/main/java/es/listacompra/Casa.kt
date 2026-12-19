@@ -16,13 +16,15 @@ import es.listacompra.datos.Producto
 import es.listacompra.datos.Ticket
 import es.listacompra.datos.Tienda
 import es.listacompra.datos.ahora
-import es.listacompra.logica.CADENAS
+import es.listacompra.logica.cadenaDe
+import es.listacompra.logica.cadenaDelTicket
 import es.listacompra.logica.Propuesta
 import es.listacompra.logica.TicketLeido
 import es.listacompra.logica.aliasPara
 import es.listacompra.logica.capitalizar
 import es.listacompra.logica.clave
 import es.listacompra.logica.emparejarConLista
+import es.listacompra.logica.leerConRespaldo
 import es.listacompra.logica.leerTicketEnElMovil
 import es.listacompra.logica.normalizar
 import es.listacompra.logica.productoPorNombre
@@ -80,7 +82,7 @@ class Casa(app: Application) : AndroidViewModel(app) {
     val ajustes = Ajustes(app)
     private val servidor = Servidor(ajustes)
     val cofre = es.listacompra.ia.Cofre(app)
-    private val lectorIA = es.listacompra.ia.LectorIA(cofre)
+    private val lectorIA = es.listacompra.ia.LectorIA(cofre, es.listacompra.ia.gastoEnPreferencias(app))
     val claves = MutableStateFlow(cofre.tiene(es.listacompra.ia.Cofre.GEMINI) to cofre.tiene(es.listacompra.ia.Cofre.CLAUDE))
 
     fun guardarClave(nombre: String, valor: String?) {
@@ -89,22 +91,9 @@ class Casa(app: Application) : AndroidViewModel(app) {
         avisar(if (valor.isNullOrBlank()) "Clave borrada" else "Clave guardada (cifrada en este móvil)")
     }
 
-    /**
-     * Quién lee la foto: el servidor de casa si este móvil está emparejado; si no hay servidor o falla, la IA directa
-     * con la clave del usuario (Ajustes → Inteligencia artificial). null si no hay nada configurado.
-     */
-    private suspend fun <T> conLaIA(porServidor: suspend () -> T, directa: suspend () -> T): T {
-        val fallos = mutableListOf<String>()
-        if (ajustes.emparejado) {
-            try { return porServidor() } catch (e: Exception) { fallos.add("servidor: ${e.message}") }
-        }
-        if (lectorIA.configurado) {
-            try { return directa() } catch (e: Exception) { fallos.add("IA: ${e.message}") }
-        }
-        throw es.listacompra.ia.SinIA(if (fallos.isEmpty())
-            "Para leer fotos, empareja el móvil con el servidor de casa o pon tu clave de Gemini en Ajustes → Inteligencia artificial"
-        else fallos.joinToString(" · "))
-    }
+    /** Lee la foto con el servidor y, si no hay o falla, con la clave propia (ver [leerConRespaldo]). */
+    private suspend fun <T> conLaIA(porServidor: suspend () -> T, directa: suspend () -> T): T =
+        leerConRespaldo(ajustes.emparejado, lectorIA.configurado, porServidor, directa)
 
     val mensaje = MutableStateFlow<String?>(null)
     val ocupado = MutableStateFlow<String?>(null)
@@ -124,6 +113,15 @@ class Casa(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             if (BuildConfig.DEMO) DatosDemo.sembrar(almacen)  // solo la variante de las capturas
             listaActiva()
+        }
+        viewModelScope.launch {
+            // Tras restaurar una copia o pasar a otro móvil, las claves cifradas no se pueden descifrar: se avisa
+            val perdidas = withContext(Dispatchers.IO) { cofre.descartarIlegibles() }
+            if (perdidas.isNotEmpty()) {
+                claves.value = cofre.tiene(es.listacompra.ia.Cofre.GEMINI) to cofre.tiene(es.listacompra.ia.Cofre.CLAUDE)
+                val cuales = perdidas.joinToString(" y ") { if (it == es.listacompra.ia.Cofre.GEMINI) "Gemini" else "Claude" }
+                avisar("Tu clave de $cuales no se pudo recuperar en este móvil: vuelve a pegarla en Ajustes → Inteligencia artificial")
+            }
         }
         sincronizarLuego()
     }
@@ -219,8 +217,6 @@ class Casa(app: Application) : AndroidViewModel(app) {
         elegirTienda(t.id); sincronizarLuego()
     }
 
-    private fun cadenaDe(nombre: String): String? = CADENAS.firstOrNull { normalizar(nombre).contains(normalizar(it)) }
-
     private suspend fun buscarTienda(nombre: String, cadena: String?): Tienda? {
         val ts = almacen.tiendasYa()
         return ts.firstOrNull { normalizar(it.nombre) == normalizar(nombre) }
@@ -281,6 +277,8 @@ class Casa(app: Application) : AndroidViewModel(app) {
         val conocidos = almacen.productosYa().map { it.nombre }
         val leido = try {
             conLaIA({ servidor.leerTicket(foto, texto) }, { lectorIA.leerTicket(foto, conocidos, texto) })
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             aviso = "Leído en el móvil, sin IA (${e.message}). Revísalo bien."
             leerTicketEnElMovil(texto)
@@ -291,7 +289,7 @@ class Casa(app: Application) : AndroidViewModel(app) {
     private suspend fun borrador(t: TicketLeido, foto: String?, aviso: String?): TicketBorrador {
         val alias = almacen.aliasYa()
         val productos = almacen.productosYa().associateBy { it.id }
-        val cadena = t.cadena ?: cadenaDe(t.tienda)
+        val cadena = cadenaDelTicket(t.cadena, t.tienda)
         return TicketBorrador(
             tienda = t.tienda, cadena = cadena, fecha = t.fecha ?: LocalDate.now().toString(), hora = t.hora, total = t.total,
             lineas = t.lineas.map { l ->
@@ -304,8 +302,9 @@ class Casa(app: Application) : AndroidViewModel(app) {
     }
 
     fun guardarTicket(b: TicketBorrador, alTerminar: () -> Unit) = tarea("Guardando el ticket") {
-        val tienda = buscarTienda(b.tienda, b.cadena)
-            ?: Tienda(nombre = capitalizar(b.tienda), cadena = b.cadena ?: cadenaDe(b.tienda)).also { almacen.guardar(it) }
+        val cadenaLeida = cadenaDelTicket(b.cadena, b.tienda)
+        val tienda = buscarTienda(b.tienda, cadenaLeida)
+            ?: Tienda(nombre = capitalizar(b.tienda), cadena = cadenaLeida).also { almacen.guardar(it) }
         val lista = almacen.listaActivaYa()
         val anterior = b.id?.let { almacen.ticket(it) }
         val ticket = (anterior ?: Ticket(tiendaId = tienda.id, fecha = b.fecha)).copy(tiendaId = tienda.id, fecha = b.fecha,

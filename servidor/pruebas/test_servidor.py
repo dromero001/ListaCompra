@@ -151,3 +151,48 @@ def test_si_gemini_falla_lee_claude():
     assert r["leido_con"] == "Claude" and r["articulos"][0]["nombre"] == "Pan"
     with pytest.raises(lectura.SinIA):
         lectura.Lectores([_Falla()]).leer_lista(b"x")
+
+
+def test_pasado_el_plazo_total_no_se_prueban_mas_modelos_ni_claude(monkeypatch):
+    """El móvil espera 120 s: pasado el plazo total, el servidor deja de intentarlo (y de gastar)."""
+    monkeypatch.setattr(lectura, "reducir", lambda foto: ("image/jpeg", foto))
+    ahora = [1000.0]
+
+    class Respuesta:
+        status_code = 500
+
+    class Sesion:
+        def __init__(self):
+            self.modelos = []
+
+        def post(self, url, **kw):
+            self.modelos.append(url)
+            ahora[0] += 101  # el primer modelo tarda más que todo el plazo
+            return Respuesta()
+
+    class Claude:
+        nombre = "Claude"
+        llamado = False
+
+        def _preguntar(self, *a):
+            Claude.llamado = True
+            return {"articulos": []}
+
+    sesion = Sesion()
+    lectores = lectura.Lectores([lectura.LectorGemini(clave="x", sesion=sesion), Claude()], reloj=lambda: ahora[0])
+    with pytest.raises(lectura.SinIA):
+        lectores.leer_lista(b"x")
+    assert len(sesion.modelos) == 1
+    assert not Claude.llamado
+
+
+def test_claude_no_reintenta_por_su_cuenta_para_no_pasarse_del_plazo(monkeypatch, tmp_path):
+    import json
+    import types
+    claves = tmp_path / "claves.json"
+    claves.write_text(json.dumps({"api_key": "x"}), encoding="utf-8")
+    creados = []
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=lambda **kw: creados.append(kw) or object()))
+    monkeypatch.setattr(lectura, "RUTA_CLAVES", str(claves))
+    lectura.Lector(gasto=None).cliente
+    assert creados[0]["max_retries"] == 0

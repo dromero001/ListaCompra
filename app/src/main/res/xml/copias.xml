@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copias de seguridad (Android 12 y posteriores): las claves de IA cifradas no viajan, porque la llave que las
+     descifra está en el almacén de claves de este móvil y no se copia. Sin ella, la app las daría por guardadas. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="cofre.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="cofre.xml" />
+    </device-transfer>
+</data-extraction-rules>

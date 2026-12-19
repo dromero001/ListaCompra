@@ -306,7 +306,10 @@ private fun CampoDeClave(titulo: String, guardada: Boolean, valor: String, cambi
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(valor, cambiar, Modifier.weight(1f), singleLine = true,
                 placeholder = { Text(if (guardada) "•••••••• (pega otra para cambiarla)" else "Pega aquí la clave") },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                // teclado de contraseña: sin autocorrector ni sugerencias que aprendan la clave
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false))
             TextButton(onClick = guardar, enabled = valor.isNotBlank()) { Text("Guardar") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

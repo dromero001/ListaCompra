@@ -32,10 +32,15 @@ Para que la app lea las fotos de la lista y de los tickets hace falta IA. Si no 
 
 1. Entra en **aistudio.google.com** con tu cuenta de Google → **Get API key** → **Create API key** y cópiala.
 2. En ListaCompra: **Ajustes** → **Inteligencia artificial** → pega la clave en **Clave de Gemini** → **Guardar**.
-3. Opcional: una clave de **Claude** (de pago, console.anthropic.com) se usa de respaldo si Gemini falla.
+3. Opcional: una clave de **Claude** (de pago, console.anthropic.com) se usa de respaldo si Gemini falla, con un tope
+   de gasto de 1 $ al día en cada móvil (al día siguiente se puede volver a usar).
 
 Las claves se guardan **cifradas** en el móvil y solo se envían a Google o Anthropic junto con la foto. Sin ninguna
 clave ni servidor, la lista se puede escribir a mano y el ticket se lee en el propio móvil, con menos precisión.
+
+Las claves **no viajan** en las copias de seguridad de Android ni al pasar los datos a un móvil nuevo (solo se pueden
+descifrar en el móvil donde se pegaron). Si al abrir la app ves el aviso «Tu clave de Gemini no se pudo recuperar en
+este móvil», vuelve a pegarla en **Ajustes** → **Inteligencia artificial**.
 
 ### 1.4. Emparejar el móvil con el servidor de casa (opcional, para compartir en familia)
 
@@ -61,7 +66,7 @@ Cada móvil se empareja **una sola vez**:
 - **Arriba**: lo que queda por comprar y lo gastado esta semana.
 - **Empezar a comprar** (botón naranja): entra en el modo compra.
 - **Tarjetas**: Lista de la compra, Foto de la lista, Foto del ticket, Tickets, Productos, Estadísticas, Mis
-  expresiones y Ajustes.
+  expresiones, Ajustes y **Ayuda** (cómo se usa cada cosa; desde ahí también se vuelve a ver la guía de bienvenida).
 - **Barra de abajo** (siempre visible): Inicio · Lista · Tickets · Productos · Gastos.
 
 ---
@@ -122,8 +127,9 @@ Funciona sin cobertura: lo que marques se sube al servidor cuando vuelva la cone
    Las líneas con «✓ aprendido» ya las conocía de tickets anteriores de esa cadena.
 4. **Guardar ticket**. Lo comprado se marca solo en la lista.
 
-Si en ese momento no hay conexión con el servidor, el móvil lee el ticket por su cuenta (con menos precisión) y avisa
-para que lo revises con más cuidado.
+Si el móvil no está emparejado o no llega al servidor, lee el ticket con tu clave de IA (Ajustes → Inteligencia
+artificial), si la has puesto. Sin servidor ni clave (o si los dos fallan), el móvil lee el ticket por su cuenta, sin
+IA y con menos precisión, y avisa para que lo revises con más cuidado.
 
 Para ver o corregir un ticket guardado: **Tickets** → tócalo. Desde ahí también se puede borrar.
 

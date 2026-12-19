@@ -1,6 +1,10 @@
 package es.listacompra.ia
 
+import android.content.Context
 import android.util.Base64
+import es.listacompra.logica.GastoIA
+import es.listacompra.logica.SinIA
+import es.listacompra.logica.costeClaude
 import es.listacompra.logica.TicketLeido
 import es.listacompra.red.ArticuloLeido
 import es.listacompra.red.articulosDe
@@ -13,14 +17,34 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-class SinIA(mensaje: String) : IOException(mensaje)
+/** Respuesta de error de la API de IA, con lo que dice su cuerpo (nunca las cabeceras ni la clave). */
+class ErrorHttp(val codigo: Int, val mensaje: String?) : IOException("HTTP $codigo" + if (mensaje == null) "" else ": $mensaje")
+
+/** El gasto diario de Claude de este móvil, en las preferencias «gasto_ia» (día «AAAA-MM-DD» → USD). */
+fun gastoEnPreferencias(contexto: Context): GastoIA {
+    val prefs = contexto.getSharedPreferences("gasto_ia", Context.MODE_PRIVATE)
+    return GastoIA(
+        leer = { prefs.all.mapNotNull { (dia, usd) -> (usd as? String)?.toDoubleOrNull()?.let { dia to it } }.toMap() },
+        escribir = { datos -> prefs.edit().clear().apply { datos.forEach { (dia, usd) -> putString(dia, usd.toString()) } }.commit() })
+}
+
+/** El `error.message` del cuerpo de un error de Gemini o de Anthropic (el mismo campo en las dos), recortado. */
+fun mensajeDeError(cuerpo: String): String? =
+    runCatching { JSONObject(cuerpo).optJSONObject("error")?.optString("message") }.getOrNull()
+        ?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+
+/**
+ * Si tras este error de Gemini merece la pena probar con otro modelo: no si la petición o la clave están mal
+ * (400, 401, 403: fallarían igual con todos); sí si falta cuota (429), no existe el modelo (404) o falla Google (5xx).
+ */
+fun debeProbarOtroModelo(codigo: Int): Boolean = codigo !in setOf(400, 401, 403)
 
 /**
  * Lectura de fotos desde el propio móvil con la clave del usuario (Ajustes → Inteligencia artificial), para quien no
  * tenga servidor en casa. Mismas instrucciones y esquemas que el servidor (servidor/lectura.py): primero Gemini
  * (varios modelos, por si uno no tiene cuota) y, si falla y hay clave, Claude.
  */
-class LectorIA(private val cofre: Cofre) {
+class LectorIA(private val cofre: Cofre, private val gasto: GastoIA) {
 
     val configurado: Boolean get() = cofre.tiene(Cofre.GEMINI) || cofre.tiene(Cofre.CLAUDE)
 
@@ -43,7 +67,7 @@ class LectorIA(private val cofre: Cofre) {
                     return@withContext gemini(clave, modelo, foto, pregunta, esquema)
                 } catch (e: Exception) {
                     errores.add("Gemini $modelo: ${e.message}")
-                    if (e.message?.contains("400") == true) break  // clave mal puesta: no insistir con otros modelos
+                    if (e is ErrorHttp && !debeProbarOtroModelo(e.codigo)) break  // clave o petición mal: no insistir
                 }
             }
         }
@@ -66,7 +90,7 @@ class LectorIA(private val cofre: Cofre) {
         c.outputStream.use { it.write(cuerpo.toString().toByteArray(Charsets.UTF_8)) }
         val codigo = c.responseCode
         val texto = (if (codigo in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-        if (codigo !in 200..299) throw IOException("HTTP $codigo")
+        if (codigo !in 200..299) throw ErrorHttp(codigo, mensajeDeError(texto))
         return JSONObject(texto)
     }
 
@@ -86,6 +110,7 @@ class LectorIA(private val cofre: Cofre) {
     }
 
     private fun claude(clave: String, foto: ByteArray, pregunta: String, esquema: JSONObject): JSONObject {
+        if (!gasto.queda()) throw IOException("tope diario de 1 $ de Claude alcanzado")
         val cuerpo = JSONObject().put("model", MODELO_CLAUDE).put("max_tokens", 8192)
             .put("output_config", JSONObject().put("effort", "low")
                 .put("format", JSONObject().put("type", "json_schema").put("schema", esquema)))
@@ -95,6 +120,7 @@ class LectorIA(private val cofre: Cofre) {
                 .put(JSONObject().put("type", "text").put("text", pregunta)))))
         val r = post("https://api.anthropic.com/v1/messages",
             mapOf("x-api-key" to clave, "anthropic-version" to "2023-06-01"), cuerpo)
+        r.optJSONObject("usage")?.let { gasto.sumar(costeClaude(it)) }
         if (r.optString("stop_reason") == "refusal") throw IOException("no ha querido leerla")
         val bloques = r.getJSONArray("content")
         for (i in 0 until bloques.length()) {

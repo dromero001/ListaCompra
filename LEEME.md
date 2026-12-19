@@ -76,8 +76,10 @@ flowchart LR
   móviles llegan por un nombre fijo aunque cambie la IP de casa.
 - **Emparejamiento con QR.** El servidor genera un QR de un solo uso (válido 7 días); al escanearlo, el móvil obtiene
   su propio token. También se puede leer desde una imagen de la galería si no hay otra pantalla.
-- **Las claves de la IA no salen del PC.** Los móviles solo mandan la foto; el servidor tiene las claves, prueba
-  primero con Gemini (cuota gratuita) y, si falla, con Claude con su propio presupuesto diario.
+- **Cada clave de IA en su sitio.** Con el servidor de casa, las claves se quedan en el PC: los móviles solo mandan la
+  foto, y el servidor prueba primero con Gemini (cuota gratuita) y, si falla, con Claude con su propio presupuesto
+  diario. Sin servidor, tu propia clave se queda cifrada en el móvil (almacén de claves de Android), sin
+  sincronizarse ni ir a las copias de seguridad.
 - **Salida estructurada.** Los dos modelos responden con un esquema JSON fijo (`responseSchema` en Gemini,
   `json_schema` en Claude), generado a partir de una única definición.
 
